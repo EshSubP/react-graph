@@ -1,0 +1,40 @@
+{
+  "name": "react-graph",
+  "version": "1.0.0",
+  "description": "CLI tool that parses React codebases and outputs an interactive D3.js dependency graph",
+  "type": "module",
+  "bin": {
+    "react-graph": "./dist/bin/cli.js"
+  },
+  "main": "./dist/src/index.js",
+  "scripts": {
+    "build": "tsc && npm run copy-template",
+    "copy-template": "mkdir -p dist/src/template && cp src/template/viewer.html dist/src/template/",
+    "dev": "tsc --watch",
+    "start": "node dist/bin/cli.js",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "keywords": [
+    "react",
+    "graph",
+    "visualization",
+    "dependency",
+    "cli",
+    "d3"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@swc/core": "^1.3.100",
+    "commander": "^11.1.0",
+    "glob": "^10.3.10",
+    "open": "^10.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
