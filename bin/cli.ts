@@ -5,19 +5,16 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import open from 'open';
-import type * as swc from '@swc/core';
-
 import { walkFiles, getRelativePath } from '../src/scanner/fileWalker.js';
 import { parseFile } from '../src/scanner/parser.js';
 import { extractImports } from '../src/scanner/importExtractor.js';
-import { detectComponents } from '../src/scanner/componentDetector.js';
-import { analyzeHooks } from '../src/scanner/hookAnalyzer.js';
+import { detectComponents, extractDirective } from '../src/scanner/componentDetector.js';
 import { ImportResolver } from '../src/scanner/resolver.js';
 import { buildGraph } from '../src/graph/builder.js';
 import { exportToJson } from '../src/export/json.js';
 import { exportToMarkdown } from '../src/export/markdown.js';
 import { exportToHtml } from '../src/export/html.js';
-import type { ScannedFile, ComponentInfo } from '../src/types.js';
+import type { ScannedFile } from '../src/types.js';
 
 const program = new Command();
 
@@ -87,14 +84,9 @@ async function run(directory: string, options: {
       let imports = extractImports(ast);
       imports = resolver.resolveImports(imports, filePath);
 
-      // Detect components
+      // Detect directive and components
+      const directive = extractDirective(ast);
       const { components, exports } = detectComponents(ast, filePath, source);
-
-      // Analyze hooks at file level and assign to components
-      const fileHooks = analyzeHooks(ast.body as unknown as swc.BlockStatement);
-      for (const component of components) {
-        (component as ComponentInfo).hooks = fileHooks;
-      }
 
       totalComponents += components.length;
 
@@ -104,6 +96,7 @@ async function run(directory: string, options: {
         imports,
         components,
         exports,
+        directive,
       });
 
       log(`   ✓ ${getRelativePath(filePath, rootDir)} (${components.length} components)`);

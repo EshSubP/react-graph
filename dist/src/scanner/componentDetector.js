@@ -1,4 +1,5 @@
 import { getLineNumber } from './parser.js';
+import { analyzeHooks } from './hookAnalyzer.js';
 // Type guard helpers
 function isIdentifier(node) {
     return !!node && typeof node === 'object' && node.type === 'Identifier';
@@ -14,6 +15,22 @@ function isArrowFunctionExpression(node) {
 }
 function isVariableDeclaration(node) {
     return !!node && typeof node === 'object' && node.type === 'VariableDeclaration';
+}
+export function extractDirective(ast) {
+    for (const item of ast.body) {
+        if (item.type === 'ExpressionStatement' &&
+            item.expression.type === 'StringLiteral') {
+            const value = item.expression.value;
+            if (value === 'use client' || value === 'use server') {
+                return value;
+            }
+        }
+        else {
+            // Stop at the first non-directive statement
+            break;
+        }
+    }
+    return undefined;
 }
 export function detectComponents(ast, filePath, source) {
     const components = [];
@@ -54,6 +71,15 @@ export function detectComponents(ast, filePath, source) {
                         isReExport: false,
                     });
                 }
+            }
+        }
+        else if (item.type === 'ExportDeclaration') {
+            // export function X() or export const X = (SWC uses ExportDeclaration for inline exports)
+            const decl = item.declaration;
+            const names = getDeclarationNames(decl);
+            for (const name of names) {
+                exportedNames.add(name);
+                exports.push({ name, isDefault: false, isReExport: false });
             }
         }
         else if (item.type === 'ExportNamedDeclaration') {
@@ -170,7 +196,7 @@ function detectComponentInStatement(item, filePath, source, exportedNames, defau
                     line: getLineNumber(func.span, source),
                     props: extractPropsFromParams(func.params),
                     childComponents: findChildComponents(func.body),
-                    hooks: [],
+                    hooks: analyzeHooks(func.body),
                     isExported: true,
                     isDefault: true,
                 };
@@ -191,13 +217,46 @@ function detectComponentInStatement(item, filePath, source, exportedNames, defau
             }
         }
     }
+    else if (itemType === 'ExportDeclaration') {
+        // SWC uses ExportDeclaration for: export function X(), export const X =, export class X
+        const exportDecl = item;
+        const decl = exportDecl.declaration;
+        const declType = decl?.type;
+        if (declType === 'FunctionDeclaration') {
+            const comp = detectFunctionComponent(decl, filePath, source)
+                || detectHookFunction(decl, filePath, source);
+            if (comp) {
+                comp.isExported = true;
+                components.push(comp);
+            }
+        }
+        else if (declType === 'VariableDeclaration') {
+            const varDecl = decl;
+            for (const d of varDecl.declarations) {
+                const comp = detectArrowComponent(d, filePath, source)
+                    || detectHookArrow(d, filePath, source);
+                if (comp) {
+                    comp.isExported = true;
+                    components.push(comp);
+                }
+            }
+        }
+        else if (declType === 'ClassDeclaration') {
+            const comp = detectClassComponent(decl, filePath, source);
+            if (comp) {
+                comp.isExported = true;
+                components.push(comp);
+            }
+        }
+    }
     else if (itemType === 'ExportNamedDeclaration') {
         const exportNamed = item;
         if ('declaration' in exportNamed && exportNamed.declaration) {
             const decl = exportNamed.declaration;
             const declType = decl?.type;
             if (declType === 'FunctionDeclaration') {
-                const comp = detectFunctionComponent(decl, filePath, source);
+                const comp = detectFunctionComponent(decl, filePath, source)
+                    || detectHookFunction(decl, filePath, source);
                 if (comp) {
                     comp.isExported = true;
                     components.push(comp);
@@ -206,7 +265,8 @@ function detectComponentInStatement(item, filePath, source, exportedNames, defau
             else if (declType === 'VariableDeclaration') {
                 const varDecl = decl;
                 for (const d of varDecl.declarations) {
-                    const comp = detectArrowComponent(d, filePath, source);
+                    const comp = detectArrowComponent(d, filePath, source)
+                        || detectHookArrow(d, filePath, source);
                     if (comp) {
                         comp.isExported = true;
                         components.push(comp);
@@ -235,6 +295,7 @@ function detectFunctionComponent(decl, filePath, source) {
         return null;
     const props = extractPropsFromParams(decl.params);
     const childComponents = findChildComponents(decl.body);
+    const hooks = analyzeHooks(decl.body);
     return {
         name,
         type: 'functional',
@@ -242,7 +303,7 @@ function detectFunctionComponent(decl, filePath, source) {
         line: getLineNumber(decl.span, source),
         props,
         childComponents,
-        hooks: [],
+        hooks,
         isExported: false,
         isDefault: false,
     };
@@ -269,6 +330,7 @@ function detectArrowComponent(decl, filePath, source) {
         return null;
     const props = extractPropsFromPatterns(func.params);
     const childComponents = findChildComponents(body);
+    const hooks = analyzeHooks(body);
     return {
         name,
         type: 'arrow',
@@ -276,7 +338,7 @@ function detectArrowComponent(decl, filePath, source) {
         line: getLineNumber(decl.span, source),
         props,
         childComponents,
-        hooks: [],
+        hooks,
         isExported: false,
         isDefault: false,
     };
@@ -286,6 +348,7 @@ function detectArrowFunctionExpression(name, expr, filePath, source) {
         return null;
     const props = extractPropsFromPatterns(expr.params);
     const childComponents = findChildComponents(expr.body);
+    const hooks = analyzeHooks(expr.body);
     return {
         name,
         type: 'arrow',
@@ -293,7 +356,7 @@ function detectArrowFunctionExpression(name, expr, filePath, source) {
         line: getLineNumber(expr.span, source),
         props,
         childComponents,
-        hooks: [],
+        hooks,
         isExported: false,
         isDefault: false,
     };
@@ -377,6 +440,55 @@ function detectClassExpression(expr, filePath, source) {
         isDefault: false,
     };
 }
+function isHookName(name) {
+    return /^use[A-Z]/.test(name);
+}
+function detectHookFunction(decl, filePath, source) {
+    if (!decl.identifier)
+        return null;
+    const name = decl.identifier.value;
+    if (!isHookName(name))
+        return null;
+    const hooks = analyzeHooks(decl.body);
+    return {
+        name,
+        type: 'functional',
+        filePath,
+        line: getLineNumber(decl.span, source),
+        props: [],
+        childComponents: [],
+        hooks,
+        isExported: false,
+        isDefault: false,
+    };
+}
+function detectHookArrow(decl, filePath, source) {
+    if (decl.id.type !== 'Identifier')
+        return null;
+    const name = decl.id.value;
+    if (!isHookName(name))
+        return null;
+    let init = decl.init;
+    if (!init)
+        return null;
+    if (init.type !== 'ArrowFunctionExpression' &&
+        init.type !== 'FunctionExpression') {
+        return null;
+    }
+    const func = init;
+    const hooks = analyzeHooks(func.body);
+    return {
+        name,
+        type: 'arrow',
+        filePath,
+        line: getLineNumber(decl.span, source),
+        props: [],
+        childComponents: [],
+        hooks,
+        isExported: false,
+        isDefault: false,
+    };
+}
 function isComponentName(name) {
     // Components start with uppercase
     return /^[A-Z]/.test(name);
@@ -446,17 +558,21 @@ function extractPropsFromPattern(pattern) {
     if (pattern.type === 'ObjectPattern') {
         for (const prop of pattern.properties) {
             if (prop.type === 'AssignmentPatternProperty') {
+                // { name } → no value → required; { name = default } → has value → optional
+                const hasDefault = prop.value != null;
                 props.push({
                     name: prop.key.value,
-                    isRequired: false,
+                    isRequired: !hasDefault,
                     defaultValue: getExpressionText(prop.value),
                 });
             }
             else if (prop.type === 'KeyValuePatternProperty') {
                 if (prop.key.type === 'Identifier') {
+                    // { key: pattern } — check if pattern has a default (e.g. { key: alias = default })
+                    const hasDefault = prop.value.type === 'AssignmentPattern';
                     props.push({
                         name: prop.key.value,
-                        isRequired: true,
+                        isRequired: !hasDefault,
                     });
                 }
             }

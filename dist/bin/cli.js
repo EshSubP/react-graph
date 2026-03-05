@@ -7,8 +7,7 @@ import open from 'open';
 import { walkFiles, getRelativePath } from '../src/scanner/fileWalker.js';
 import { parseFile } from '../src/scanner/parser.js';
 import { extractImports } from '../src/scanner/importExtractor.js';
-import { detectComponents } from '../src/scanner/componentDetector.js';
-import { analyzeHooks } from '../src/scanner/hookAnalyzer.js';
+import { detectComponents, extractDirective } from '../src/scanner/componentDetector.js';
 import { ImportResolver } from '../src/scanner/resolver.js';
 import { buildGraph } from '../src/graph/builder.js';
 import { exportToJson } from '../src/export/json.js';
@@ -64,13 +63,9 @@ async function run(directory, options) {
             // Extract imports
             let imports = extractImports(ast);
             imports = resolver.resolveImports(imports, filePath);
-            // Detect components
+            // Detect directive and components
+            const directive = extractDirective(ast);
             const { components, exports } = detectComponents(ast, filePath, source);
-            // Analyze hooks at file level and assign to components
-            const fileHooks = analyzeHooks(ast.body);
-            for (const component of components) {
-                component.hooks = fileHooks;
-            }
             totalComponents += components.length;
             scannedFiles.push({
                 filePath,
@@ -78,6 +73,7 @@ async function run(directory, options) {
                 imports,
                 components,
                 exports,
+                directive,
             });
             log(`   ✓ ${getRelativePath(filePath, rootDir)} (${components.length} components)`);
         }

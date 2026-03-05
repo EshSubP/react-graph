@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>React Codebase Graph</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; overflow: hidden; }
+
+    #app { display: flex; height: 100vh; }
+
+    #sidebar { width: 320px; background: #16213e; padding: 20px; overflow-y: auto; border-right: 1px solid #0f3460; display: flex; flex-direction: column; }
+    #sidebar h1 { font-size: 20px; margin-bottom: 20px; color: #e94560; display: flex; align-items: center; gap: 8px; }
+    #sidebar h1::before { content: '⚛'; }
+
+    .search-box { width: 100%; padding: 10px 14px; border: 1px solid #0f3460; border-radius: 8px; background: #1a1a2e; color: #eee; margin-bottom: 16px; font-size: 14px; }
+    .search-box:focus { outline: none; border-color: #e94560; box-shadow: 0 0 0 2px #e9456033; }
+    .search-box::placeholder { color: #666; }
+
+    .section { margin-bottom: 20px; }
+    .section-title { font-size: 11px; text-transform: uppercase; color: #666; margin-bottom: 8px; letter-spacing: 0.5px; }
+
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-btn { padding: 6px 12px; border: 1px solid #0f3460; border-radius: 6px; background: transparent; color: #aaa; cursor: pointer; font-size: 12px; transition: all 0.15s; }
+    .filter-btn.active { background: #e94560; border-color: #e94560; color: #fff; }
+    .filter-btn:hover:not(.active) { border-color: #e94560; color: #eee; }
+
+    .toggle-group { display: flex; flex-direction: column; gap: 8px; }
+    .toggle { display: flex; align-items: center; cursor: pointer; font-size: 13px; color: #aaa; }
+    .toggle:hover { color: #eee; }
+    .toggle input { margin-right: 10px; accent-color: #e94560; }
+
+    #stats { font-size: 12px; color: #666; padding: 12px; background: #0f346033; border-radius: 6px; }
+    #stats span { color: #e94560; font-weight: 600; }
+
+    #detail-panel { flex: 1; background: #0f3460; border-radius: 12px; padding: 20px; display: none; overflow-y: auto; }
+    #detail-panel.visible { display: block; }
+    #detail-panel h2 { font-size: 18px; margin-bottom: 12px; color: #fff; word-break: break-word; }
+    #detail-panel .type-badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-bottom: 16px; text-transform: uppercase; }
+    #detail-panel .info-section { margin-bottom: 16px; }
+    #detail-panel .info-label { font-size: 11px; text-transform: uppercase; color: #666; margin-bottom: 4px; letter-spacing: 0.5px; }
+    #detail-panel .info-value { font-size: 13px; color: #eee; word-break: break-all; }
+    #detail-panel .info-value.code { font-family: 'SF Mono', Monaco, monospace; font-size: 12px; background: #1a1a2e; padding: 8px 10px; border-radius: 6px; }
+    #detail-panel .tag-list { display: flex; flex-wrap: wrap; gap: 4px; }
+    #detail-panel .tag { padding: 3px 8px; background: #1a1a2e; border-radius: 4px; font-size: 11px; color: #aaa; }
+    #detail-panel .open-btn { width: 100%; margin-top: 16px; padding: 10px 16px; background: #e94560; border: none; border-radius: 8px; color: #fff; cursor: pointer; font-size: 13px; font-weight: 500; transition: background 0.15s; }
+    #detail-panel .open-btn:hover { background: #ff6b6b; }
+    #detail-panel .connections { margin-top: 16px; }
+    #detail-panel .connection-group { margin-bottom: 12px; }
+    #detail-panel .connection-title { font-size: 11px; color: #666; margin-bottom: 6px; }
+    #detail-panel .connection-item { font-size: 12px; color: #4ecdc4; cursor: pointer; padding: 2px 0; }
+    #detail-panel .connection-item:hover { color: #fff; }
+
+    #graph-container { flex: 1; position: relative; }
+    #graph { width: 100%; height: 100%; }
+
+    .node { cursor: pointer; transition: opacity 0.2s; }
+    .node text { font-size: 11px; fill: #eee; pointer-events: none; font-weight: 500; }
+    .node.dead { opacity: 0.35; }
+    .node.dead path, .node.dead circle, .node.dead rect { stroke-dasharray: 5,3; stroke: #e94560; }
+    .node.use-client path, .node.use-client circle, .node.use-client rect { stroke: #3498db; stroke-width: 2.5; }
+    .node.use-server path, .node.use-server circle, .node.use-server rect { stroke: #e67e22; stroke-width: 2.5; }
+
+    .link { stroke-opacity: 0.5; fill: none; transition: stroke-opacity 0.2s, stroke-width 0.2s; }
+    .link.renders { stroke: #4ecdc4; }
+    .link.imports { stroke: #95a5a6; stroke-dasharray: 5,3; }
+    .link.uses_hook { stroke: #f39c12; }
+    .link.uses_context { stroke: #9b59b6; }
+    .link.provides_context { stroke: #9b59b6; stroke-dasharray: 2,2; }
+
+    .link.highlighted { stroke-opacity: 1; stroke-width: 2.5; }
+    .node.highlighted { filter: drop-shadow(0 0 8px rgba(233, 69, 96, 0.5)); }
+    .node.faded { opacity: 0.15; }
+    .link.faded { stroke-opacity: 0.08; }
+
+    #warnings { position: absolute; top: 20px; right: 20px; max-width: 320px; z-index: 10; }
+    .warning { background: linear-gradient(135deg, #e9456015, #e9456008); border: 1px solid #e9456050; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; backdrop-filter: blur(8px); }
+    .warning-title { font-weight: 600; margin-bottom: 4px; font-size: 13px; color: #e94560; }
+    .warning-detail { font-size: 12px; color: #aaa; }
+
+    #zoom-controls { position: absolute; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 6px; }
+    #zoom-controls button { width: 36px; height: 36px; border: 1px solid #0f3460; border-radius: 8px; background: #16213e; color: #eee; cursor: pointer; font-size: 18px; transition: all 0.15s; }
+    #zoom-controls button:hover { background: #0f3460; border-color: #e94560; }
+
+    .legend { position: absolute; bottom: 20px; left: 20px; background: #16213eee; padding: 16px; border-radius: 10px; font-size: 12px; backdrop-filter: blur(8px); border: 1px solid #0f3460; }
+    .legend-title { font-size: 10px; text-transform: uppercase; color: #666; margin-bottom: 10px; letter-spacing: 0.5px; }
+    .legend-item { display: flex; align-items: center; margin: 6px 0; }
+    .legend-color { width: 14px; height: 14px; margin-right: 10px; border-radius: 3px; }
+    .legend-shape { width: 14px; height: 14px; margin-right: 10px; display: flex; align-items: center; justify-content: center; }
+
+    .cluster-bg { fill: #ffffff05; stroke: #ffffff10; stroke-width: 1; rx: 12; }
+    .cluster-label { font-size: 10px; fill: #444; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    /* Keyboard shortcut hints */
+    .keyboard-hint { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: #16213eee; padding: 8px 16px; border-radius: 8px; font-size: 11px; color: #666; border: 1px solid #0f3460; }
+    .keyboard-hint kbd { background: #0f3460; padding: 2px 6px; border-radius: 4px; margin: 0 2px; color: #aaa; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="sidebar">
+      <h1>React Graph</h1>
+
+      <input type="text" class="search-box" placeholder="Search components... (Ctrl+K)" id="search">
+
+      <div class="section">
+        <div class="section-title">Filter by Type</div>
+        <div class="filters">
+          <button class="filter-btn active" data-type="all">All</button>
+          <button class="filter-btn" data-type="page">Pages</button>
+          <button class="filter-btn" data-type="layout">Layouts</button>
+          <button class="filter-btn" data-type="component">Components</button>
+          <button class="filter-btn" data-type="hook">Hooks</button>
+          <button class="filter-btn" data-type="context">Contexts</button>
+          <button class="filter-btn" data-type="util">Utils</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Display Options</div>
+        <div class="toggle-group">
+          <label class="toggle">
+            <input type="checkbox" id="show-hooks" checked> Show hook nodes
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="show-dead" checked> Show dead code
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="show-imports"> Show import edges
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="cluster-mode"> Cluster by directory
+          </label>
+        </div>
+      </div>
+
+      <div class="section">
+        <div id="stats">Loading...</div>
+      </div>
+
+      <div id="detail-panel">
+        <h2 id="detail-name"></h2>
+        <span class="type-badge" id="detail-type"></span>
+        <span class="type-badge" id="detail-directive" style="display:none;margin-left:6px;"></span>
+
+        <div class="info-section">
+          <div class="info-label">File Path</div>
+          <div class="info-value code" id="detail-path"></div>
+        </div>
+
+        <div class="info-section">
+          <div class="info-label">Line Number</div>
+          <div class="info-value" id="detail-line"></div>
+        </div>
+
+        <div class="info-section">
+          <div class="info-label">Props</div>
+          <div class="tag-list" id="detail-props"></div>
+        </div>
+
+        <div class="info-section">
+          <div class="info-label">Hooks Used</div>
+          <div id="detail-hooks"></div>
+        </div>
+
+        <div class="connections">
+          <div class="connection-group">
+            <div class="connection-title">Renders</div>
+            <div id="detail-renders"></div>
+          </div>
+          <div class="connection-group">
+            <div class="connection-title">Rendered By</div>
+            <div id="detail-rendered-by"></div>
+          </div>
+        </div>
+
+        <button class="open-btn" id="open-vscode">Open in VS Code</button>
+      </div>
+    </div>
+
+    <div id="graph-container">
+      <svg id="graph"></svg>
+
+      <div id="warnings"></div>
+
+      <div id="zoom-controls">
+        <button id="zoom-in" title="Zoom in">+</button>
+        <button id="zoom-out" title="Zoom out">−</button>
+        <button id="zoom-reset" title="Reset zoom">⟲</button>
+        <button id="zoom-fit" title="Fit to view">◻</button>
+      </div>
+
+      <div class="legend">
+        <div class="legend-title">Node Types</div>
+        <div class="legend-item"><div class="legend-color" style="background:#3498db"></div> Page</div>
+        <div class="legend-item"><div class="legend-color" style="background:#9b59b6"></div> Layout</div>
+        <div class="legend-item"><div class="legend-color" style="background:#2ecc71"></div> Component</div>
+        <div class="legend-item"><div class="legend-color" style="background:#f39c12"></div> Hook</div>
+        <div class="legend-item"><div class="legend-color" style="background:#f1c40f"></div> Context</div>
+        <div class="legend-item"><div class="legend-color" style="background:#95a5a6"></div> Utility</div>
+      </div>
+
+      <div class="keyboard-hint">
+        <kbd>Ctrl</kbd>+<kbd>K</kbd> Search | <kbd>Esc</kbd> Clear selection | Double-click to open in VS Code
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__GRAPH_DATA__ = {"nodes":[{"id":"src_App_App","name":"App","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/App.tsx","relativePath":"src/App.tsx","line":10,"componentType":"functional","props":[],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_utils_formatters_formatters","name":"formatters","type":"util","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/utils/formatters.ts","relativePath":"src/utils/formatters.ts","props":[],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_hooks_useLocalStorage_useLocalStorage","name":"useLocalStorage","type":"hook","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/hooks/useLocalStorage.ts","relativePath":"src/hooks/useLocalStorage.ts","line":37,"componentType":"functional","props":[],"hooks":[{"hookName":"useState","isCustom":false,"details":{"stateName":"storedValue","setterName":"setStoredValue","initialValue":"() => ...","description":"State \"storedValue\" (initial: () => ...)"}},{"hookName":"useCallback","isCustom":false,"details":{"dependencies":["key","storedValue"],"description":"Memoized callback, deps: [key, storedValue]"}}],"isDead":false,"directory":"src"},{"id":"src_hooks_useFetch_useFetch","name":"useFetch","type":"hook","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/hooks/useFetch.ts","relativePath":"src/hooks/useFetch.ts","line":54,"componentType":"functional","props":[],"hooks":[{"hookName":"useState","isCustom":false,"details":{"stateName":"state","setterName":"setState","initialValue":"{...}","description":"State \"state\" (initial: {...})"}},{"hookName":"useCallback","isCustom":false,"details":{"dependencies":["url"],"description":"Memoized callback, deps: [url]"}},{"hookName":"useEffect","isCustom":false,"details":{"hasCleanup":false,"effectCalls":["fetchData"],"dependencies":["fetchData"],"description":"Effect: calls fetchData(), deps: [fetchData]"}}],"isDead":false,"directory":"src"},{"id":"src_hooks_useDebounce_useDebounce","name":"useDebounce","type":"hook","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/hooks/useDebounce.ts","relativePath":"src/hooks/useDebounce.ts","line":19,"componentType":"functional","props":[],"hooks":[{"hookName":"useState","isCustom":false,"details":{"stateName":"debouncedValue","setterName":"setDebouncedValue","initialValue":"value","description":"State \"debouncedValue\" (initial: value)"}},{"hookName":"useEffect","isCustom":false,"details":{"hasCleanup":true,"dependencies":["value","delay"],"description":"Effect: deps: [value, delay], with cleanup"}}],"isDead":false,"directory":"src"},{"id":"src_hooks_index_index","name":"index","type":"util","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/hooks/index.ts","relativePath":"src/hooks/index.ts","props":[],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_contexts_ThemeContext_ThemeProvider","name":"ThemeProvider","type":"context","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/contexts/ThemeContext.tsx","relativePath":"src/contexts/ThemeContext.tsx","line":37,"componentType":"functional","props":[{"name":"children","isRequired":true}],"hooks":[{"hookName":"useState","isCustom":false,"details":{"stateName":"theme","setterName":"setTheme","initialValue":"\"light\"","description":"State \"theme\" (initial: \"light\")"}}],"isDead":false,"directory":"src"},{"id":"src_contexts_ThemeContext_useTheme","name":"useTheme","type":"hook","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/contexts/ThemeContext.tsx","relativePath":"src/contexts/ThemeContext.tsx","line":37,"componentType":"functional","props":[],"hooks":[{"hookName":"useContext","isCustom":false,"details":{"contextName":"ThemeContext","description":"Consumes ThemeContext"}}],"isDead":false,"directory":"src"},{"id":"src_contexts_AuthContext_AuthProvider","name":"AuthProvider","type":"context","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/contexts/AuthContext.tsx","relativePath":"src/contexts/AuthContext.tsx","line":56,"componentType":"functional","props":[{"name":"children","isRequired":true}],"hooks":[{"hookName":"useState","isCustom":false,"details":{"stateName":"user","setterName":"setUser","initialValue":"null","description":"State \"user\" (initial: null)"}},{"hookName":"useCallback","isCustom":false,"details":{"dependencies":[],"description":"Memoized callback"}},{"hookName":"useCallback","isCustom":false,"details":{"dependencies":[],"description":"Memoized callback"}}],"isDead":false,"directory":"src"},{"id":"src_contexts_AuthContext_useAuth","name":"useAuth","type":"hook","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/contexts/AuthContext.tsx","relativePath":"src/contexts/AuthContext.tsx","line":56,"componentType":"functional","props":[],"hooks":[{"hookName":"useContext","isCustom":false,"details":{"contextName":"AuthContext","description":"Consumes AuthContext"}}],"isDead":false,"directory":"src"},{"id":"src_components_index_index","name":"index","type":"util","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/index.ts","relativePath":"src/components/index.ts","props":[],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_components_Sidebar_Sidebar","name":"Sidebar","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Sidebar.tsx","relativePath":"src/components/Sidebar.tsx","line":44,"componentType":"functional","props":[],"hooks":[{"hookName":"useAuth","isCustom":true,"details":{"returnVariable":"{ isAuthenticated }","description":"Custom hook"}}],"isDead":false,"directory":"src"},{"id":"src_components_MainLayout_MainLayout","name":"MainLayout","type":"layout","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/MainLayout.tsx","relativePath":"src/components/MainLayout.tsx","line":25,"componentType":"functional","props":[{"name":"children","isRequired":true}],"hooks":[{"hookName":"useTheme","isCustom":true,"details":{"returnVariable":"{ theme }","description":"Custom hook"}}],"isDead":false,"directory":"src"},{"id":"src_components_LoadingSpinner_LoadingSpinner","name":"LoadingSpinner","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/LoadingSpinner.tsx","relativePath":"src/components/LoadingSpinner.tsx","line":17,"componentType":"functional","props":[{"name":"size","isRequired":false,"defaultValue":"\"md\""},{"name":"message","isRequired":true}],"hooks":[],"isDead":true,"directory":"src"},{"id":"src_components_Header_Header","name":"Header","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Header.tsx","relativePath":"src/components/Header.tsx","line":39,"componentType":"functional","props":[],"hooks":[{"hookName":"useAuth","isCustom":true,"details":{"returnVariable":"{ user, isAuthenticated, logout }","description":"Custom hook"}},{"hookName":"useTheme","isCustom":true,"details":{"returnVariable":"{ theme, toggleTheme }","description":"Custom hook"}}],"isDead":false,"directory":"src"},{"id":"src_components_Footer_Footer","name":"Footer","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Footer.tsx","relativePath":"src/components/Footer.tsx","line":12,"componentType":"functional","props":[],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_components_Card_Card","name":"Card","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Card.tsx","relativePath":"src/components/Card.tsx","line":17,"componentType":"functional","props":[{"name":"children","isRequired":true},{"name":"title","isRequired":true},{"name":"className","isRequired":false,"defaultValue":"\"\""}],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_components_Button_Button","name":"Button","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Button.tsx","relativePath":"src/components/Button.tsx","line":34,"componentType":"functional","props":[{"name":"children","isRequired":true},{"name":"variant","isRequired":false,"defaultValue":"\"primary\""},{"name":"size","isRequired":false,"defaultValue":"\"md\""},{"name":"isLoading","isRequired":false,"defaultValue":"false"},{"name":"disabled","isRequired":true},{"name":"className","isRequired":false,"defaultValue":"\"\""},{"name":"...rest","isRequired":false}],"hooks":[],"isDead":false,"directory":"src","directive":"use client"},{"id":"src_components_Avatar_Avatar","name":"Avatar","type":"component","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/components/Avatar.tsx","relativePath":"src/components/Avatar.tsx","line":33,"componentType":"functional","props":[{"name":"name","isRequired":true},{"name":"src","isRequired":true},{"name":"size","isRequired":false,"defaultValue":"\"md\""}],"hooks":[],"isDead":false,"directory":"src"},{"id":"src_pages_ProfilePage_ProfilePage","name":"ProfilePage","type":"page","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/pages/ProfilePage.tsx","relativePath":"src/pages/ProfilePage.tsx","line":53,"componentType":"functional","props":[],"hooks":[{"hookName":"useAuth","isCustom":true,"details":{"returnVariable":"{ user, logout }","description":"Custom hook"}},{"hookName":"useState","isCustom":false,"details":{"stateName":"isEditing","setterName":"setIsEditing","initialValue":"false","description":"State \"isEditing\" (initial: false)"}}],"isDead":false,"directory":"src"},{"id":"src_pages_HomePage_HomePage","name":"HomePage","type":"page","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/pages/HomePage.tsx","relativePath":"src/pages/HomePage.tsx","line":40,"componentType":"functional","props":[],"hooks":[{"hookName":"useAuth","isCustom":true,"details":{"returnVariable":"{ isAuthenticated, login }","description":"Custom hook"}}],"isDead":false,"directory":"src"},{"id":"src_pages_DashboardPage_DashboardPage","name":"DashboardPage","type":"page","filePath":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app/src/pages/DashboardPage.tsx","relativePath":"src/pages/DashboardPage.tsx","line":83,"componentType":"functional","props":[],"hooks":[{"hookName":"useAuth","isCustom":true,"details":{"returnVariable":"{ user }","description":"Custom hook"}},{"hookName":"useLocalStorage","isCustom":true,"details":{"customArgs":["\"dashboard-period\"","\"7d\""],"returnVariable":"[selectedPeriod, setSelectedPeriod]","description":"Custom hook(\"dashboard-period\", \"7d\")"}},{"hookName":"useFetch","isCustom":true,"details":{"customArgs":["`...`"],"returnVariable":"{ data, loading, error }","description":"Custom hook(`...`)"}},{"hookName":"useMemo","isCustom":false,"details":{"dependencies":["data"],"description":"Memoized value, deps: [data]"}},{"hookName":"useEffect","isCustom":false,"details":{"hasCleanup":true,"dependencies":["user"],"description":"Effect: deps: [user], with cleanup"}}],"isDead":false,"directory":"src"}],"edges":[{"source":"src_App_App","target":"src_contexts_AuthContext_AuthProvider","type":"renders"},{"source":"src_App_App","target":"src_contexts_ThemeContext_ThemeProvider","type":"renders"},{"source":"src_App_App","target":"src_components_MainLayout_MainLayout","type":"renders"},{"source":"src_App_App","target":"src_pages_HomePage_HomePage","type":"renders"},{"source":"src_App_App","target":"src_pages_DashboardPage_DashboardPage","type":"renders"},{"source":"src_App_App","target":"src_pages_ProfilePage_ProfilePage","type":"renders"},{"source":"src_App_App","target":"src_contexts_AuthContext_AuthProvider","type":"imports","label":"AuthProvider"},{"source":"src_App_App","target":"src_contexts_ThemeContext_ThemeProvider","type":"imports","label":"ThemeProvider"},{"source":"src_App_App","target":"src_components_MainLayout_MainLayout","type":"imports","label":"MainLayout"},{"source":"src_App_App","target":"src_pages_HomePage_HomePage","type":"imports","label":"HomePage"},{"source":"src_App_App","target":"src_pages_DashboardPage_DashboardPage","type":"imports","label":"DashboardPage"},{"source":"src_App_App","target":"src_pages_ProfilePage_ProfilePage","type":"imports","label":"ProfilePage"},{"source":"src_components_Sidebar_Sidebar","target":"src_contexts_AuthContext_useAuth","type":"uses_hook","label":"useAuth"},{"source":"src_components_Sidebar_Sidebar","target":"src_contexts_AuthContext_useAuth","type":"imports","label":"useAuth"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Header_Header","type":"renders"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Sidebar_Sidebar","type":"renders"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Footer_Footer","type":"renders"},{"source":"src_components_MainLayout_MainLayout","target":"src_contexts_ThemeContext_useTheme","type":"uses_hook","label":"useTheme"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Header_Header","type":"imports","label":"Header"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Sidebar_Sidebar","type":"imports","label":"Sidebar"},{"source":"src_components_MainLayout_MainLayout","target":"src_components_Footer_Footer","type":"imports","label":"Footer"},{"source":"src_components_MainLayout_MainLayout","target":"src_contexts_ThemeContext_useTheme","type":"imports","label":"useTheme"},{"source":"src_components_Header_Header","target":"src_components_Button_Button","type":"renders"},{"source":"src_components_Header_Header","target":"src_components_Avatar_Avatar","type":"renders"},{"source":"src_components_Header_Header","target":"src_contexts_AuthContext_useAuth","type":"uses_hook","label":"useAuth"},{"source":"src_components_Header_Header","target":"src_contexts_ThemeContext_useTheme","type":"uses_hook","label":"useTheme"},{"source":"src_components_Header_Header","target":"src_contexts_AuthContext_useAuth","type":"imports","label":"useAuth"},{"source":"src_components_Header_Header","target":"src_contexts_ThemeContext_useTheme","type":"imports","label":"useTheme"},{"source":"src_components_Header_Header","target":"src_components_Button_Button","type":"imports","label":"Button"},{"source":"src_components_Header_Header","target":"src_components_Avatar_Avatar","type":"imports","label":"Avatar"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Card_Card","type":"renders"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Avatar_Avatar","type":"renders"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Button_Button","type":"renders"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_contexts_AuthContext_useAuth","type":"uses_hook","label":"useAuth"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Card_Card","type":"imports","label":"Card"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Button_Button","type":"imports","label":"Button"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_components_Avatar_Avatar","type":"imports","label":"Avatar"},{"source":"src_pages_ProfilePage_ProfilePage","target":"src_contexts_AuthContext_useAuth","type":"imports","label":"useAuth"},{"source":"src_pages_HomePage_HomePage","target":"src_components_Card_Card","type":"renders"},{"source":"src_pages_HomePage_HomePage","target":"src_components_Button_Button","type":"renders"},{"source":"src_pages_HomePage_HomePage","target":"src_contexts_AuthContext_useAuth","type":"uses_hook","label":"useAuth"},{"source":"src_pages_HomePage_HomePage","target":"src_components_Card_Card","type":"imports","label":"Card"},{"source":"src_pages_HomePage_HomePage","target":"src_components_Button_Button","type":"imports","label":"Button"},{"source":"src_pages_HomePage_HomePage","target":"src_contexts_AuthContext_useAuth","type":"imports","label":"useAuth"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_components_Card_Card","type":"renders"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_contexts_AuthContext_useAuth","type":"uses_hook","label":"useAuth"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_hooks_useLocalStorage_useLocalStorage","type":"uses_hook","label":"useLocalStorage"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_hooks_useFetch_useFetch","type":"uses_hook","label":"useFetch"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_components_Card_Card","type":"imports","label":"Card"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_contexts_AuthContext_useAuth","type":"imports","label":"useAuth"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_hooks_useFetch_useFetch","type":"imports","label":"useFetch"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_hooks_useLocalStorage_useLocalStorage","type":"imports","label":"useLocalStorage"},{"source":"src_pages_DashboardPage_DashboardPage","target":"src_utils_formatters_formatters","type":"imports","label":"formatDate"}],"warnings":{"deadCode":["src_components_LoadingSpinner_LoadingSpinner"],"propDrilling":[],"circularImports":[]},"meta":{"rootDir":"/Users/eshwar-prasad/Dev/react-graph/test/fixtures/sample-app","totalFiles":20,"totalComponents":22,"generatedAt":"2026-03-04T13:20:23.533Z"}};
+
+    const graph = window.__GRAPH_DATA__;
+    if (!graph) {
+      document.body.innerHTML = '<div style="padding:40px;color:#e94560;font-size:18px;">No graph data found. Make sure the graph was properly generated.</div>';
+      throw new Error('No graph data');
+    }
+
+    // Color scheme
+    const colors = {
+      page: '#3498db',
+      layout: '#9b59b6',
+      component: '#2ecc71',
+      hook: '#f39c12',
+      context: '#f1c40f',
+      util: '#95a5a6',
+      external: '#7f8c8d'
+    };
+
+    // Node sizes by type
+    const sizes = {
+      page: 500,
+      layout: 400,
+      component: 280,
+      hook: 220,
+      context: 300,
+      util: 150,
+      external: 120
+    };
+
+    // Shape generators
+    const shapes = {
+      page: d3.symbol().type(d3.symbolCircle),
+      layout: d3.symbol().type(d3.symbolSquare),
+      component: d3.symbol().type(d3.symbolCircle),
+      hook: d3.symbol().type(d3.symbolDiamond),
+      context: d3.symbol().type(d3.symbolStar),
+      util: d3.symbol().type(d3.symbolSquare),
+      external: d3.symbol().type(d3.symbolTriangle)
+    };
+
+    // Setup SVG
+    const svg = d3.select('#graph');
+    const container = document.getElementById('graph-container');
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+
+    svg.attr('width', width).attr('height', height);
+
+    const g = svg.append('g');
+
+    // Arrow markers for different edge types
+    const defs = svg.append('defs');
+
+    ['renders', 'imports', 'uses_hook', 'uses_context'].forEach(type => {
+      const edgeColors = {
+        renders: '#4ecdc4',
+        imports: '#95a5a6',
+        uses_hook: '#f39c12',
+        uses_context: '#9b59b6'
+      };
+
+      defs.append('marker')
+        .attr('id', 'arrow-' + type)
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 22)
+        .attr('refY', 0)
+        .attr('markerWidth', 6)
+        .attr('markerHeight', 6)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('fill', edgeColors[type])
+        .attr('d', 'M0,-5L10,0L0,5');
+    });
+
+    // Zoom behavior
+    const zoom = d3.zoom()
+      .scaleExtent([0.1, 4])
+      .on('zoom', (event) => g.attr('transform', event.transform));
+
+    svg.call(zoom);
+
+    // Zoom controls
+    document.getElementById('zoom-in').onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1.4);
+    document.getElementById('zoom-out').onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 0.7);
+    document.getElementById('zoom-reset').onclick = () => svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity);
+    document.getElementById('zoom-fit').onclick = fitToView;
+
+    function fitToView() {
+      const bounds = g.node().getBBox();
+      const fullWidth = width;
+      const fullHeight = height;
+      const widthScale = fullWidth / bounds.width;
+      const heightScale = fullHeight / bounds.height;
+      const scale = Math.min(widthScale, heightScale) * 0.85;
+      const tx = (fullWidth - bounds.width * scale) / 2 - bounds.x * scale;
+      const ty = (fullHeight - bounds.height * scale) / 2 - bounds.y * scale;
+
+      svg.transition().duration(500)
+        .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+    }
+
+    // Process data
+    let nodes = graph.nodes.map(n => ({...n}));
+    let links = graph.edges.map(e => ({
+      source: e.source,
+      target: e.target,
+      type: e.type,
+      label: e.label
+    }));
+
+    // Create node lookup
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+
+    // Filter state
+    let activeFilter = 'all';
+    let showHooks = true;
+    let showDead = true;
+    let showImports = false;
+    let clusterMode = false;
+    let searchTerm = '';
+    let selectedNode = null;
+
+    function getVisibleNodes() {
+      return nodes.filter(n => {
+        if (!showHooks && n.type === 'hook') return false;
+        if (!showDead && n.isDead) return false;
+        if (activeFilter !== 'all' && n.type !== activeFilter) return false;
+        if (searchTerm && !n.name.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+        return true;
+      });
+    }
+
+    function getVisibleLinks() {
+      const visibleIds = new Set(getVisibleNodes().map(n => n.id));
+      return links.filter(l => {
+        if (!showImports && l.type === 'imports') return false;
+        if (!showHooks && l.type === 'uses_hook') return false;
+        const sourceId = l.source.id || l.source;
+        const targetId = l.target.id || l.target;
+        return visibleIds.has(sourceId) && visibleIds.has(targetId);
+      });
+    }
+
+    // Force simulation
+    const simulation = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(links).id(d => d.id).distance(120).strength(0.5))
+      .force('charge', d3.forceManyBody().strength(-400))
+      .force('center', d3.forceCenter(width / 2, height / 2))
+      .force('collision', d3.forceCollide().radius(35))
+      .force('x', d3.forceX(width / 2).strength(0.05))
+      .force('y', d3.forceY(height / 2).strength(0.05));
+
+    // Cluster force
+    function updateClusterForce() {
+      if (clusterMode) {
+        const clusters = new Map();
+        nodes.forEach(n => {
+          if (!clusters.has(n.directory)) {
+            clusters.set(n.directory, { x: Math.random() * width, y: Math.random() * height });
+          }
+        });
+
+        simulation.force('cluster', alpha => {
+          nodes.forEach(n => {
+            const cluster = clusters.get(n.directory);
+            if (cluster) {
+              n.vx -= (n.x - cluster.x) * alpha * 0.1;
+              n.vy -= (n.y - cluster.y) * alpha * 0.1;
+            }
+          });
+        });
+      } else {
+        simulation.force('cluster', null);
+      }
+      simulation.alpha(0.5).restart();
+    }
+
+    // Draw links
+    const linkG = g.append('g').attr('class', 'links');
+    let link = linkG.selectAll('path');
+
+    // Draw nodes
+    const nodeG = g.append('g').attr('class', 'nodes');
+    let node = nodeG.selectAll('g');
+
+    function update() {
+      const visibleNodes = getVisibleNodes();
+      const visibleLinks = getVisibleLinks();
+
+      // Update links
+      link = linkG.selectAll('path')
+        .data(visibleLinks, d => `${d.source.id || d.source}-${d.target.id || d.target}-${d.type}`);
+
+      link.exit().transition().duration(200).attr('stroke-opacity', 0).remove();
+
+      const linkEnter = link.enter()
+        .append('path')
+        .attr('class', d => 'link ' + d.type)
+        .attr('marker-end', d => `url(#arrow-${d.type})`)
+        .attr('stroke-opacity', 0);
+
+      link = linkEnter.merge(link);
+      link.transition().duration(200).attr('stroke-opacity', 0.5);
+
+      // Update nodes
+      node = nodeG.selectAll('g')
+        .data(visibleNodes, d => d.id);
+
+      node.exit().transition().duration(200).attr('opacity', 0).remove();
+
+      const nodeEnter = node.enter()
+        .append('g')
+        .attr('class', d => 'node' + (d.isDead ? ' dead' : '') + (d.directive === 'use client' ? ' use-client' : d.directive === 'use server' ? ' use-server' : ''))
+        .attr('opacity', 0)
+        .call(d3.drag()
+          .on('start', dragstarted)
+          .on('drag', dragged)
+          .on('end', dragended))
+        .on('click', (event, d) => { event.stopPropagation(); showDetail(d); })
+        .on('dblclick', (event, d) => openInVSCode(d))
+        .on('mouseenter', (event, d) => highlight(d))
+        .on('mouseleave', unhighlight);
+
+      nodeEnter.append('path')
+        .attr('d', d => shapes[d.type].size(sizes[d.type])())
+        .attr('fill', d => colors[d.type])
+        .attr('stroke', d => d3.color(colors[d.type]).darker(0.5))
+        .attr('stroke-width', 1.5);
+
+      nodeEnter.append('text')
+        .attr('dy', d => Math.sqrt(sizes[d.type]) / 2 + 14)
+        .attr('text-anchor', 'middle')
+        .text(d => d.name.length > 18 ? d.name.slice(0, 15) + '...' : d.name);
+
+      node = nodeEnter.merge(node);
+      node.transition().duration(200).attr('opacity', 1);
+
+      // Update simulation
+      simulation.nodes(visibleNodes);
+      simulation.force('link').links(visibleLinks);
+      simulation.alpha(0.5).restart();
+
+      // Update stats
+      const deadCount = visibleNodes.filter(n => n.isDead).length;
+      document.getElementById('stats').innerHTML =
+        `<span>${visibleNodes.length}</span> components | <span>${visibleLinks.length}</span> connections` +
+        (deadCount > 0 ? ` | <span style="color:#e94560">${deadCount}</span> dead` : '');
+    }
+
+    function ticked() {
+      link.attr('d', d => {
+        const sx = d.source.x, sy = d.source.y;
+        const tx = d.target.x, ty = d.target.y;
+        return `M${sx},${sy}L${tx},${ty}`;
+      });
+
+      node.attr('transform', d => `translate(${d.x},${d.y})`);
+    }
+
+    simulation.on('tick', ticked);
+
+    // Drag handlers
+    function dragstarted(event, d) {
+      if (!event.active) simulation.alphaTarget(0.3).restart();
+      d.fx = d.x;
+      d.fy = d.y;
+    }
+
+    function dragged(event, d) {
+      d.fx = event.x;
+      d.fy = event.y;
+    }
+
+    function dragended(event, d) {
+      if (!event.active) simulation.alphaTarget(0);
+      d.fx = null;
+      d.fy = null;
+    }
+
+    // Highlight connected nodes
+    function highlight(d) {
+      const connected = new Set([d.id]);
+      links.forEach(l => {
+        const sourceId = l.source.id || l.source;
+        const targetId = l.target.id || l.target;
+        if (sourceId === d.id) connected.add(targetId);
+        if (targetId === d.id) connected.add(sourceId);
+      });
+
+      node.classed('highlighted', n => n.id === d.id);
+      node.classed('faded', n => !connected.has(n.id));
+      link.classed('highlighted', l => {
+        const sourceId = l.source.id || l.source;
+        const targetId = l.target.id || l.target;
+        return sourceId === d.id || targetId === d.id;
+      });
+      link.classed('faded', l => {
+        const sourceId = l.source.id || l.source;
+        const targetId = l.target.id || l.target;
+        return sourceId !== d.id && targetId !== d.id;
+      });
+    }
+
+    function unhighlight() {
+      if (!selectedNode) {
+        node.classed('highlighted', false).classed('faded', false);
+        link.classed('highlighted', false).classed('faded', false);
+      }
+    }
+
+    // Detail panel
+    function showDetail(d) {
+      selectedNode = d;
+      const panel = document.getElementById('detail-panel');
+      panel.classList.add('visible');
+
+      document.getElementById('detail-name').textContent = d.name;
+
+      const typeBadge = document.getElementById('detail-type');
+      typeBadge.textContent = d.type;
+      typeBadge.style.background = colors[d.type];
+      typeBadge.style.color = d.type === 'context' ? '#000' : '#fff';
+
+      const directiveBadge = document.getElementById('detail-directive');
+      if (d.directive) {
+        directiveBadge.textContent = d.directive;
+        directiveBadge.style.display = 'inline-block';
+        directiveBadge.style.background = d.directive === 'use client' ? '#3498db' : '#e67e22';
+        directiveBadge.style.color = '#fff';
+      } else {
+        directiveBadge.style.display = 'none';
+      }
+
+      document.getElementById('detail-path').textContent = d.relativePath;
+      document.getElementById('detail-line').textContent = d.line || 'N/A';
+
+      const propsContainer = document.getElementById('detail-props');
+      propsContainer.innerHTML = d.props.length > 0
+        ? d.props.map(p => `<span class="tag">${p.name}${p.isRequired ? '' : '?'}</span>`).join('')
+        : '<span class="tag" style="opacity:0.5">None</span>';
+
+      const hooksContainer = document.getElementById('detail-hooks');
+      if (d.hooks.length > 0) {
+        hooksContainer.innerHTML = d.hooks.map(h => {
+          const bgColor = h.isCustom ? '#f39c1233' : '#1a1a2e';
+          const desc = h.details && h.details.description ? h.details.description : '';
+          const depsHtml = h.details && h.details.dependencies
+            ? `<div style="margin-top:2px;font-size:10px;opacity:0.6">deps: [${h.details.dependencies.join(', ')}]</div>`
+            : '';
+          return `<div style="background:${bgColor};border-radius:6px;padding:6px 8px;margin-bottom:4px">` +
+            `<div style="font-weight:600;font-size:12px;color:#e0e0e0">${h.hookName}</div>` +
+            (desc ? `<div style="font-size:11px;opacity:0.8;margin-top:2px">${desc}</div>` : '') +
+            depsHtml +
+            `</div>`;
+        }).join('');
+      } else {
+        hooksContainer.innerHTML = '<span class="tag" style="opacity:0.5">None</span>';
+      }
+
+      // Find connections
+      const renders = links.filter(l => (l.source.id || l.source) === d.id && l.type === 'renders')
+        .map(l => nodeById.get(l.target.id || l.target))
+        .filter(Boolean);
+
+      const renderedBy = links.filter(l => (l.target.id || l.target) === d.id && l.type === 'renders')
+        .map(l => nodeById.get(l.source.id || l.source))
+        .filter(Boolean);
+
+      document.getElementById('detail-renders').innerHTML = renders.length > 0
+        ? renders.map(n => `<div class="connection-item" onclick="focusNode('${n.id}')">${n.name}</div>`).join('')
+        : '<div style="color:#666;font-size:12px">None</div>';
+
+      document.getElementById('detail-rendered-by').innerHTML = renderedBy.length > 0
+        ? renderedBy.map(n => `<div class="connection-item" onclick="focusNode('${n.id}')">${n.name}</div>`).join('')
+        : '<div style="color:#666;font-size:12px">None</div>';
+
+      highlight(d);
+    }
+
+    window.focusNode = function(nodeId) {
+      const n = nodeById.get(nodeId);
+      if (n) {
+        showDetail(n);
+        svg.transition().duration(500).call(
+          zoom.transform,
+          d3.zoomIdentity.translate(width / 2 - n.x, height / 2 - n.y)
+        );
+      }
+    };
+
+    function clearSelection() {
+      selectedNode = null;
+      document.getElementById('detail-panel').classList.remove('visible');
+      unhighlight();
+    }
+
+    svg.on('click', clearSelection);
+
+    function openInVSCode(d) {
+      const node = d || selectedNode;
+      if (node) {
+        const line = node.line || 1;
+        window.open(`vscode://file${node.filePath}:${line}`, '_blank');
+      }
+    }
+
+    document.getElementById('open-vscode').onclick = () => openInVSCode();
+
+    // Filter buttons
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.type;
+        update();
+      };
+    });
+
+    // Toggles
+    document.getElementById('show-hooks').onchange = (e) => { showHooks = e.target.checked; update(); };
+    document.getElementById('show-dead').onchange = (e) => { showDead = e.target.checked; update(); };
+    document.getElementById('show-imports').onchange = (e) => { showImports = e.target.checked; update(); };
+    document.getElementById('cluster-mode').onchange = (e) => { clusterMode = e.target.checked; updateClusterForce(); };
+
+    // Search
+    const searchInput = document.getElementById('search');
+    searchInput.oninput = (e) => {
+      searchTerm = e.target.value;
+      update();
+    };
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
+      if (e.key === 'Escape') {
+        searchInput.blur();
+        searchInput.value = '';
+        searchTerm = '';
+        clearSelection();
+        update();
+      }
+    });
+
+    // Warnings
+    function showWarnings() {
+      const container = document.getElementById('warnings');
+      const warnings = [];
+
+      if (graph.warnings.deadCode.length > 0) {
+        warnings.push({
+          title: `${graph.warnings.deadCode.length} Dead Components`,
+          detail: 'Exported but never imported or rendered'
+        });
+      }
+
+      if (graph.warnings.propDrilling.length > 0) {
+        warnings.push({
+          title: `${graph.warnings.propDrilling.length} Prop Drilling Issues`,
+          detail: 'Props passed through multiple intermediaries'
+        });
+      }
+
+      if (graph.warnings.circularImports.length > 0) {
+        warnings.push({
+          title: `${graph.warnings.circularImports.length} Circular Imports`,
+          detail: 'Circular dependency chains detected'
+        });
+      }
+
+      container.innerHTML = warnings.map(w => `
+        <div class="warning">
+          <div class="warning-title">⚠️ ${w.title}</div>
+          <div class="warning-detail">${w.detail}</div>
+        </div>
+      `).join('');
+    }
+
+    // Handle resize
+    window.addEventListener('resize', () => {
+      width = container.clientWidth;
+      height = container.clientHeight;
+      svg.attr('width', width).attr('height', height);
+      simulation.force('center', d3.forceCenter(width / 2, height / 2));
+      simulation.force('x', d3.forceX(width / 2).strength(0.05));
+      simulation.force('y', d3.forceY(height / 2).strength(0.05));
+      simulation.alpha(0.3).restart();
+    });
+
+    // Initialize
+    update();
+    showWarnings();
+
+    // Fit to view after initial layout
+    setTimeout(fitToView, 1500);
+  </script>
+</body>
+</html>

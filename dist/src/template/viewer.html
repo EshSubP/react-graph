@@ -60,6 +60,8 @@
     .node text { font-size: 11px; fill: #eee; pointer-events: none; font-weight: 500; }
     .node.dead { opacity: 0.35; }
     .node.dead path, .node.dead circle, .node.dead rect { stroke-dasharray: 5,3; stroke: #e94560; }
+    .node.use-client path, .node.use-client circle, .node.use-client rect { stroke: #3498db; stroke-width: 2.5; }
+    .node.use-server path, .node.use-server circle, .node.use-server rect { stroke: #e67e22; stroke-width: 2.5; }
 
     .link { stroke-opacity: 0.5; fill: none; transition: stroke-opacity 0.2s, stroke-width 0.2s; }
     .link.renders { stroke: #4ecdc4; }
@@ -141,6 +143,7 @@
       <div id="detail-panel">
         <h2 id="detail-name"></h2>
         <span class="type-badge" id="detail-type"></span>
+        <span class="type-badge" id="detail-directive" style="display:none;margin-left:6px;"></span>
 
         <div class="info-section">
           <div class="info-label">File Path</div>
@@ -159,7 +162,7 @@
 
         <div class="info-section">
           <div class="info-label">Hooks Used</div>
-          <div class="tag-list" id="detail-hooks"></div>
+          <div id="detail-hooks"></div>
         </div>
 
         <div class="connections">
@@ -419,7 +422,7 @@
 
       const nodeEnter = node.enter()
         .append('g')
-        .attr('class', d => 'node' + (d.isDead ? ' dead' : ''))
+        .attr('class', d => 'node' + (d.isDead ? ' dead' : '') + (d.directive === 'use client' ? ' use-client' : d.directive === 'use server' ? ' use-server' : ''))
         .attr('opacity', 0)
         .call(d3.drag()
           .on('start', dragstarted)
@@ -530,6 +533,16 @@
       typeBadge.style.background = colors[d.type];
       typeBadge.style.color = d.type === 'context' ? '#000' : '#fff';
 
+      const directiveBadge = document.getElementById('detail-directive');
+      if (d.directive) {
+        directiveBadge.textContent = d.directive;
+        directiveBadge.style.display = 'inline-block';
+        directiveBadge.style.background = d.directive === 'use client' ? '#3498db' : '#e67e22';
+        directiveBadge.style.color = '#fff';
+      } else {
+        directiveBadge.style.display = 'none';
+      }
+
       document.getElementById('detail-path').textContent = d.relativePath;
       document.getElementById('detail-line').textContent = d.line || 'N/A';
 
@@ -539,9 +552,22 @@
         : '<span class="tag" style="opacity:0.5">None</span>';
 
       const hooksContainer = document.getElementById('detail-hooks');
-      hooksContainer.innerHTML = d.hooks.length > 0
-        ? d.hooks.map(h => `<span class="tag" style="background:${h.isCustom ? '#f39c1233' : '#1a1a2e'}">${h.hookName}</span>`).join('')
-        : '<span class="tag" style="opacity:0.5">None</span>';
+      if (d.hooks.length > 0) {
+        hooksContainer.innerHTML = d.hooks.map(h => {
+          const bgColor = h.isCustom ? '#f39c1233' : '#1a1a2e';
+          const desc = h.details && h.details.description ? h.details.description : '';
+          const depsHtml = h.details && h.details.dependencies
+            ? `<div style="margin-top:2px;font-size:10px;opacity:0.6">deps: [${h.details.dependencies.join(', ')}]</div>`
+            : '';
+          return `<div style="background:${bgColor};border-radius:6px;padding:6px 8px;margin-bottom:4px">` +
+            `<div style="font-weight:600;font-size:12px;color:#e0e0e0">${h.hookName}</div>` +
+            (desc ? `<div style="font-size:11px;opacity:0.8;margin-top:2px">${desc}</div>` : '') +
+            depsHtml +
+            `</div>`;
+        }).join('');
+      } else {
+        hooksContainer.innerHTML = '<span class="tag" style="opacity:0.5">None</span>';
+      }
 
       // Find connections
       const renders = links.filter(l => (l.source.id || l.source) === d.id && l.type === 'renders')

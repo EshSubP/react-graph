@@ -30,6 +30,7 @@ export function buildGraph(
   const filePathToComponents = new Map<string, ComponentInfo[]>();
   const componentNameToNode = new Map<string, GraphNode>();
   const filePathToNode = new Map<string, GraphNode>();
+  const nameToNode = new Map<string, GraphNode>(); // unified name lookup (components + file-level nodes)
 
   // First pass: Create nodes for all components
   for (const file of files) {
@@ -50,10 +51,12 @@ export function buildGraph(
         hooks: includeHooks ? component.hooks : [],
         isDead: false,
         directory: getDirectory(file.relativePath),
+        directive: file.directive,
       };
 
       nodes.push(node);
       componentNameToNode.set(component.name, node);
+      nameToNode.set(component.name, node);
 
       // Also index by file path for default exports
       if (component.isDefault) {
@@ -75,10 +78,12 @@ export function buildGraph(
         hooks: [],
         isDead: false,
         directory: getDirectory(file.relativePath),
+        directive: file.directive,
       };
 
       nodes.push(node);
       filePathToNode.set(file.filePath, node);
+      nameToNode.set(node.name, node);
     }
   }
 
@@ -106,7 +111,7 @@ export function buildGraph(
       if (includeHooks) {
         for (const hook of component.hooks) {
           if (hook.isCustom) {
-            const hookNode = componentNameToNode.get(hook.hookName);
+            const hookNode = nameToNode.get(hook.hookName);
             if (hookNode) {
               edges.push({
                 source: sourceNode.id,
@@ -119,7 +124,7 @@ export function buildGraph(
 
           // Context usage
           if (hook.details.contextName) {
-            const contextNode = componentNameToNode.get(
+            const contextNode = nameToNode.get(
               hook.details.contextName
             );
             if (contextNode) {

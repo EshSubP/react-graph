@@ -35,8 +35,14 @@ export function exportMinimalJson(graph: Graph): string {
       type: node.type,
       path: node.relativePath,
       props: node.props.map((p) => p.name),
-      hooks: node.hooks.map((h) => h.hookName),
+      hooks: node.hooks.map((h) => ({
+        name: h.hookName,
+        isCustom: h.isCustom,
+        description: h.details?.description,
+        ...(h.details?.dependencies ? { deps: h.details.dependencies } : {}),
+      })),
       isDead: node.isDead,
+      directive: node.directive,
     })),
     relationships: graph.edges.map((edge) => ({
       from: edge.source.split('_').pop(),

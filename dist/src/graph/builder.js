@@ -10,6 +10,7 @@ export function buildGraph(files, options) {
     const filePathToComponents = new Map();
     const componentNameToNode = new Map();
     const filePathToNode = new Map();
+    const nameToNode = new Map(); // unified name lookup (components + file-level nodes)
     // First pass: Create nodes for all components
     for (const file of files) {
         filePathToComponents.set(file.filePath, file.components);
@@ -27,9 +28,11 @@ export function buildGraph(files, options) {
                 hooks: includeHooks ? component.hooks : [],
                 isDead: false,
                 directory: getDirectory(file.relativePath),
+                directive: file.directive,
             };
             nodes.push(node);
             componentNameToNode.set(component.name, node);
+            nameToNode.set(component.name, node);
             // Also index by file path for default exports
             if (component.isDefault) {
                 filePathToNode.set(file.filePath, node);
@@ -48,9 +51,11 @@ export function buildGraph(files, options) {
                 hooks: [],
                 isDead: false,
                 directory: getDirectory(file.relativePath),
+                directive: file.directive,
             };
             nodes.push(node);
             filePathToNode.set(file.filePath, node);
+            nameToNode.set(node.name, node);
         }
     }
     // Second pass: Create edges
@@ -75,7 +80,7 @@ export function buildGraph(files, options) {
             if (includeHooks) {
                 for (const hook of component.hooks) {
                     if (hook.isCustom) {
-                        const hookNode = componentNameToNode.get(hook.hookName);
+                        const hookNode = nameToNode.get(hook.hookName);
                         if (hookNode) {
                             edges.push({
                                 source: sourceNode.id,
@@ -87,7 +92,7 @@ export function buildGraph(files, options) {
                     }
                     // Context usage
                     if (hook.details.contextName) {
-                        const contextNode = componentNameToNode.get(hook.details.contextName);
+                        const contextNode = nameToNode.get(hook.details.contextName);
                         if (contextNode) {
                             edges.push({
                                 source: sourceNode.id,

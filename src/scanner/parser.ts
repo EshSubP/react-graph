@@ -82,7 +82,9 @@ export async function parseSource(
 }
 
 // Helper to get line number from span
+// SWC spans use byte offsets, so we must convert via Buffer for files with multibyte characters
 export function getLineNumber(span: swc.Span, source: string): number {
-  const textBefore = source.slice(0, span.start);
+  const buf = Buffer.from(source, 'utf-8');
+  const textBefore = buf.subarray(0, span.start).toString('utf-8');
   return textBefore.split('\n').length;
 }

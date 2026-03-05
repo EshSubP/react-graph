@@ -14,7 +14,7 @@ export function detectDeadCode(nodes, edges) {
     }
     // Entry point patterns - these are typically not imported but still used
     const entryPointPatterns = [
-        /^App$/i,
+        /App$/i,
         /^Index$/i,
         /^Main$/i,
         /^Root$/i,
@@ -40,6 +40,10 @@ export function detectDeadCode(nodes, edges) {
         }
         // Skip hooks - they might be exported for external use
         if (node.type === 'hook') {
+            continue;
+        }
+        // Skip context providers - they're typically root-level wrappers
+        if (node.type === 'context') {
             continue;
         }
         // Skip if it has no outgoing edges (leaf utility)

@@ -38,10 +38,24 @@ export interface HookUsage {
 export interface HookDetails {
     stateName?: string;
     setterName?: string;
+    initialValue?: string;
     dependencies?: string[];
     hasCleanup?: boolean;
+    effectCalls?: string[];
     contextName?: string;
     memoizedValue?: string;
+    refName?: string;
+    refInitialValue?: string;
+    reducerName?: string;
+    reducerStateName?: string;
+    dispatchName?: string;
+    reducerInitialState?: string;
+    isPendingName?: string;
+    startTransitionName?: string;
+    generatedIdName?: string;
+    customArgs?: string[];
+    returnVariable?: string;
+    description?: string;
 }
 export interface ScannedFile {
     filePath: string;
@@ -49,6 +63,7 @@ export interface ScannedFile {
     imports: ImportInfo[];
     components: ComponentInfo[];
     exports: ExportInfo[];
+    directive?: 'use client' | 'use server';
 }
 export interface ExportInfo {
     name: string;
@@ -69,6 +84,7 @@ export interface GraphNode {
     hooks: HookUsage[];
     isDead: boolean;
     directory: string;
+    directive?: 'use client' | 'use server';
 }
 export type EdgeType = 'imports' | 'renders' | 'uses_hook' | 'uses_context' | 'provides_context';
 export interface GraphEdge {

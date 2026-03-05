@@ -45,13 +45,33 @@ export interface HookDetails {
   // useState
   stateName?: string;
   setterName?: string;
+  initialValue?: string;
   // useEffect
   dependencies?: string[];
   hasCleanup?: boolean;
+  effectCalls?: string[];
   // useContext
   contextName?: string;
   // useMemo/useCallback
   memoizedValue?: string;
+  // useRef
+  refName?: string;
+  refInitialValue?: string;
+  // useReducer
+  reducerName?: string;
+  reducerStateName?: string;
+  dispatchName?: string;
+  reducerInitialState?: string;
+  // useTransition
+  isPendingName?: string;
+  startTransitionName?: string;
+  // useId
+  generatedIdName?: string;
+  // Custom hooks
+  customArgs?: string[];
+  returnVariable?: string;
+  // Human-readable summary
+  description?: string;
 }
 
 export interface ScannedFile {
@@ -60,6 +80,7 @@ export interface ScannedFile {
   imports: ImportInfo[];
   components: ComponentInfo[];
   exports: ExportInfo[];
+  directive?: 'use client' | 'use server';
 }
 
 export interface ExportInfo {
@@ -84,6 +105,7 @@ export interface GraphNode {
   hooks: HookUsage[];
   isDead: boolean;
   directory: string;
+  directive?: 'use client' | 'use server';
 }
 
 export type EdgeType = 'imports' | 'renders' | 'uses_hook' | 'uses_context' | 'provides_context';

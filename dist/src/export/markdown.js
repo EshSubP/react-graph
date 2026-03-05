@@ -32,11 +32,18 @@ export function exportToMarkdown(graph, options = {}) {
                 lines.push(`- **Line**: ${node.line}`);
             }
             lines.push(`- **Type**: ${node.componentType || 'N/A'}`);
+            if (node.directive) {
+                lines.push(`- **Directive**: \`${node.directive}\``);
+            }
             if (node.props.length > 0) {
                 lines.push(`- **Props**: ${node.props.map((p) => p.name).join(', ')}`);
             }
             if (node.hooks.length > 0) {
-                lines.push(`- **Hooks**: ${node.hooks.map((h) => h.hookName).join(', ')}`);
+                lines.push('- **Hooks**:');
+                for (const h of node.hooks) {
+                    const desc = h.details?.description;
+                    lines.push(`  - \`${h.hookName}\`${desc ? ` — ${desc}` : ''}`);
+                }
             }
             // Find relationships
             const renderedBy = graph.edges
